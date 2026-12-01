@@ -1145,7 +1145,7 @@
 
 <div class="toast" id="toast"></div>
 
-<footer>食在手，记在心 —— 一日三餐，皆值得被记录<span class="ver" id="verTag">v69</span><span class="ver" id="diagTag"></span></footer>
+<footer>食在手，记在心 —— 一日三餐，皆值得被记录<span class="ver" id="verTag">v70</span><span class="ver" id="diagTag"></span></footer>
 
 <script>
 /* ================= 云端配置（Supabase） ================= */
@@ -1181,9 +1181,9 @@ async function sha256(s){
 /* ================= 数据层 ================= */
 const KEY='shili_meals_v1', SKEY='shili_session_v1', PKEY='shili_posts_v1', MKEY='shili_migrated_v1', UKEY='shili_profile_v1';
 const MEALS=[
-  {k:'b',name:'早餐',ph:'如：楼下的豆浆油条铺'},
-  {k:'l',name:'午餐',ph:'如：公司附近的面馆'},
-  {k:'d',name:'晚餐',ph:'如：家里的餐桌'}
+  {k:'b',name:'早餐',ph:'如：豆浆铺（两家用、隔开）'},
+  {k:'l',name:'午餐',ph:'如：附近面馆（两家用、隔开）'},
+  {k:'d',name:'晚餐',ph:'如：家里（两家用、隔开）'}
 ];
 let db=[];                 /* 当前视图的记录（游客=本机 / 登录=云端） */
 let curPhone=localStorage.getItem(SKEY)||null;
@@ -1972,6 +1972,10 @@ function isDrinkShop(name){ /* 饭店是否饮品店 */
   if(!raw)return false;
   return DRINK_BRANDS.some(t=>tokHit(raw,t))||DRINK_SHOP_WORDS.some(t=>tokHit(raw,t));
 }
+/* 一条记录可写多家店（顿号/逗号分隔），榜单里各自计数；首店作为菜品出处的归属 */
+function splitRests(str){
+  return [...new Set((str||'').split(/[、,，;；+＋]+/).map(x=>x.trim()).filter(Boolean))];
+}
 /* 调试用：控制台可直接 __drink('咸奶萃') 验证识别结果 */
 window.__drink=isDrink;window.__drinkShop=isDrinkShop;
 /* 按当前时间档 + 餐次 + 饮品筛选，统一算出一份榜单（主卡片 / 弹窗 / 分享图共用） */
@@ -1983,17 +1987,15 @@ function rankData(p){
   const addRest=(dish,rest)=>{if(!rest)return;(dishRests[dish]=dishRests[dish]||{})[rest]=(dishRests[dish][rest]||0)+1;};
   recs.forEach(r=>{
     const dishes=(r.dishes||'').split(/[、,，;；\/\s]+/).map(s=>s.trim()).filter(Boolean);
-    if(mode==='drink'){
-      if(r.rest&&isDrinkShop(r.rest))restCnt[r.rest]=(restCnt[r.rest]||0)+1;
-      dishes.filter(isDrink).forEach(d=>{dishCnt[d]=(dishCnt[d]||0)+1;addRest(d,r.rest);});
-    }else if(mode==='meal'){
-      /* 只看正餐：排除饮品店与饮品单品 */
-      if(r.rest&&!isDrinkShop(r.rest))restCnt[r.rest]=(restCnt[r.rest]||0)+1;
-      dishes.filter(d=>!isDrink(d)).forEach(d=>{dishCnt[d]=(dishCnt[d]||0)+1;addRest(d,r.rest);});
-    }else{
-      if(r.rest)restCnt[r.rest]=(restCnt[r.rest]||0)+1;
-      dishes.forEach(d=>{dishCnt[d]=(dishCnt[d]||0)+1;addRest(d,r.rest);});
-    }
+    /* 一条记录可能写了多家店（如「星巴克、肯德基」），逐家计数；首店作为菜品出处 */
+    const parts=splitRests(r.rest);
+    const shops=mode==='drink'?parts.filter(isDrinkShop)
+      :mode==='meal'?parts.filter(x=>!isDrinkShop(x))
+      :parts;
+    shops.forEach(x=>restCnt[x]=(restCnt[x]||0)+1);
+    const keep=mode==='drink'?isDrink:mode==='meal'?d=>!isDrink(d):()=>true;
+    const owner=shops[0]||'';
+    dishes.filter(keep).forEach(d=>{dishCnt[d]=(dishCnt[d]||0)+1;addRest(d,owner);});
   });
   const srt=o=>Object.entries(o).sort((x,y)=>y[1]-x[1]);
   return {rest:srt(restCnt),dish:srt(dishCnt),dishRests,label,meal,mode};
